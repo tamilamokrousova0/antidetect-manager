@@ -50,7 +50,10 @@
       <form id="form" autocomplete="off">
         <div class="drawer-head">
           <h2 id="drawerTitle"></h2>
-          <button type="button" id="closeDrawer" class="ghost" title="Закрыть (Esc)">Закрыть</button>
+          <div class="head-btns">
+            <button type="submit" class="primary" id="submitBtn" title="⌘S"></button>
+            <button type="button" id="closeDrawer" title="Закрыть (Esc)">Закрыть</button>
+          </div>
         </div>
 
         <label>Имя <input name="name" required spellcheck="false"></label>
@@ -75,6 +78,7 @@
           <button type="button" id="removeProxy" data-mode="edit">Убрать прокси</button>
           <span id="proxyResult" class="muted"></span>
         </div>
+        <p class="hint" data-mode="edit">Вставленный прокси сохраняется и проверяется сразу, без кнопки «Сохранить».</p>
 
         <div class="row2">
           <label>Теги <input name="tags" spellcheck="false" placeholder="через запятую"></label>
@@ -110,7 +114,6 @@
         <dl id="info" data-mode="edit"></dl>
 
         <div class="drawer-foot">
-          <button type="submit" class="primary" id="submitBtn"></button>
           <button type="button" id="showLog" class="ghost" data-mode="edit" title="stdout/stderr последнего запуска этого профиля">Лог запуска</button>
           <button type="button" id="deleteOne" class="danger" data-mode="edit">Удалить</button>
         </div>
@@ -141,8 +144,8 @@
       <section>
         <h3>Приложение</h3>
         <div class="kv"><span>Версия</span><span id="stAppVersion" class="mono"></span></div>
-        <div class="btns"><button id="stAppCheck">Проверить обновления</button><button id="stAppOpen" hidden>Скачать</button><button id="stRepo" class="ghost">GitHub</button></div>
-        <div id="stAppResult" class="muted"></div>
+        <div class="btns"><button id="stCheck">Проверить обновления</button><button id="stAppOpen" class="primary" hidden>Скачать</button><button id="stEngineFetch" hidden class="primary">Скачать парную сборку браузера</button><button id="stRepo" class="ghost">GitHub</button></div>
+        <div id="stUpdResult" class="upd-result"></div>
       </section>
 
       <section>
@@ -150,8 +153,8 @@
         <div class="kv"><span>Пакет camoufox</span><span id="stPkg" class="mono"></span></div>
         <div class="kv"><span>Браузер</span><span id="stBrowser" class="mono"></span></div>
         <div class="kv"><span>Канал обновлений</span><span><select id="stChannel"><option value="stable">стабильные</option><option value="beta">бета (исправления детекта раньше)</option></select></span></div>
-        <div class="btns"><button id="stEngineCheck">Проверить обновления</button><button id="stEngineFetch" hidden class="primary">Скачать парную сборку</button><button id="stCache" class="ghost">Папка движка</button></div>
-        <div id="stEngineResult" class="muted"></div>
+        <p class="hint">Движок встроен в приложение и обновляется вместе с ним: новая версия camoufox приходит с новой версией приложения, после установки которой парная сборка браузера скачается сама.</p>
+        <div class="btns"><button id="stCache" class="ghost">Папка движка</button></div>
       </section>
 
       <section>

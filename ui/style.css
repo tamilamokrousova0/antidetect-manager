@@ -136,7 +136,13 @@ aside {
   overflow: auto;
 }
 form { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 16px; }
-.drawer-head { display: flex; align-items: center; justify-content: space-between; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+form > .drawer-head { position: sticky; top: 0; z-index: 1; background: var(--bg); margin: -12px -14px 0; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.drawer-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.head-btns { display: flex; gap: 6px; flex-shrink: 0; }
+.upd-result { font-size: 12px; white-space: pre-line; -webkit-user-select: text; user-select: text; }
+.upd-result:empty { display: none; }
+#settingsBtn.has-update { color: var(--accent); }
 .drawer-head h2 { font-size: 13px; font-weight: 600; margin: 0; }
 label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
 label > input, label > select, label > textarea { color: var(--text); font-size: 13px; }

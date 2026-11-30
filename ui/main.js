@@ -224,15 +224,16 @@ const newer = (a, b) => { // a > b ?
   for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0; }
   return false;
 };
-ipcMain.handle('app-info', () => ({ version: app.getVersion(), packaged: app.isPackaged, repo: `https://github.com/${REPO}` }));
+ipcMain.handle('app-info', () => ({ version: app.getVersion(), packaged: app.isPackaged, platform: process.platform, repo: `https://github.com/${REPO}` }));
 ipcMain.handle('app-check-update', async () => {
   const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'antidetect-manager' } });
   if (r.status === 404) return { latest: null, url: `https://github.com/${REPO}/releases`, newer: false };
   if (!r.ok) throw new Error(`GitHub: HTTP ${r.status}`);
   const rel = await r.json();
   const latest = String(rel.tag_name || '').replace(/^v/, '');
-  const dmg = (rel.assets || []).find((a) => /\.dmg$/.test(a.name));
-  return { latest, url: dmg ? dmg.browser_download_url : rel.html_url, page: rel.html_url, newer: newer(latest, app.getVersion()), published: rel.published_at };
+  const want = process.platform === 'win32' ? /Setup-.*win-x64\.exe$/ : /\.dmg$/;
+  const asset = (rel.assets || []).find((a) => want.test(a.name));
+  return { latest, url: asset ? asset.browser_download_url : rel.html_url, page: rel.html_url, newer: newer(latest, app.getVersion()), published: rel.published_at };
 });
 // settings.json in userData: { engineChannel: 'stable' | 'beta' }
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');

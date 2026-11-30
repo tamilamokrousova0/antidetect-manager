@@ -1,1 +1,1 @@
-camoufox[geoip]==0.5.9b5
+camoufox[geoip]==0.5.10b2

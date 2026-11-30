@@ -228,6 +228,38 @@ $('#testProxy').onclick = async () => {
   }
 };
 
+// Edit mode: a pasted/typed proxy is saved and checked at once, no "Save" needed.
+let proxySaving = null;
+async function autosaveProxy() {
+  if (!editing || editing === 'new') return;
+  const v = form.proxy.value.trim();
+  if (!v || v === proxySaving) return;
+  const id = editing, out = $('#proxyResult');
+  proxySaving = v;
+  out.textContent = 'Сохраняю прокси…';
+  try {
+    await window.adm.update(id, { proxy: v });
+    removeProxy = false;
+    if (editing === id && form.proxy.value.trim() === v) form.proxy.value = '';
+    await refresh();
+    const p = profiles.find((x) => x.id === id);
+    if (editing === id && p) form.proxy.placeholder = `${p.proxy} — оставьте пустым, чтобы не менять`;
+    if (editing === id) out.textContent = 'Сохранено, проверяю…';
+    const c = (await window.adm.check(id))[0];
+    if (editing === id) out.innerHTML = `Сохранено · ${describeCheck(c)}`;
+    refresh();
+  } catch (e) {
+    if (editing === id) out.innerHTML = `<span class="bad">Не сохранено: ${esc(errText(e))}</span>`;
+  } finally {
+    proxySaving = null;
+  }
+}
+form.proxy.addEventListener('paste', () => setTimeout(autosaveProxy, 0));
+form.proxy.addEventListener('change', autosaveProxy);
+form.proxy.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && editing && editing !== 'new') { e.preventDefault(); autosaveProxy(); }
+});
+
 $('#removeProxy').onclick = () => {
   removeProxy = true;
   form.proxy.value = '';
@@ -253,7 +285,7 @@ form.onsubmit = async (e) => {
       const p = profiles.find((x) => x.id === editing);
       const curLocale = p.locale_manual ? p.locale : '';
       if (f.locale.trim() !== curLocale) upd.locale = f.locale.trim();
-      if (f.proxy.trim()) upd.proxy = f.proxy.trim();
+      if (f.proxy.trim() && f.proxy.trim() !== proxySaving) upd.proxy = f.proxy.trim();
       else if (removeProxy) upd.proxy = '';
       await busy('Сохраняю…', () => window.adm.update(editing, upd));
       await refresh();
@@ -320,7 +352,8 @@ $('#rows').addEventListener('click', async (e) => {
     return render();
   }
   const tr = t.closest('tr');
-  if (tr) editing === tr.dataset.id ? closeDrawer() : openEdit(tr.dataset.id);
+  // the second click of a double-click (= launch) must not close the drawer the first one opened
+  if (tr && e.detail < 2) editing === tr.dataset.id ? closeDrawer() : openEdit(tr.dataset.id);
 });
 
 $('#rows').addEventListener('dblclick', (e) => {
@@ -331,7 +364,8 @@ $('#rows').addEventListener('dblclick', (e) => {
 $('#selAll').onchange = (e) => {
   const q = $('#search').value.trim().toLowerCase();
   const tag = $('#tagFilter').value;
-  for (const p of profiles.filter((x) => matches(x, q, tag))) e.target.checked ? selected.add(p.id) : selected.delete(p.id);
+  const st = $('#statusFilter').value;
+  for (const p of profiles.filter((x) => matches(x, q, tag, st))) e.target.checked ? selected.add(p.id) : selected.delete(p.id);
   render();
 };
 
@@ -371,6 +405,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('#drawer').hidden) closeDrawer();
   if (e.key === 'Escape' && !$('#settings').hidden) { $('#settings').hidden = true; return; }
   if (e.key === 'n' && e.metaKey) { e.preventDefault(); openCreate(); }
+  if (e.key === 's' && e.metaKey && !$('#drawer').hidden) { e.preventDefault(); form.requestSubmit(); }
   if (e.key === 'f' && e.metaKey) { e.preventDefault(); $('#search').focus(); }
 });
 
@@ -397,6 +432,10 @@ async function engineGate() {
   let st;
   try { st = await window.adm.engineStatus(); } catch (e) { status(errText(e), true); return; }
   if (st && st.installed) return;
+  if (profiles.length) { // existing user after an app update: the old build is there, this version pairs with a newer one
+    $('#engine h2').textContent = `Нужна новая сборка браузера (camoufox ${st?.package || ''})`;
+    $('#engine p').textContent = 'Эта версия приложения работает с более свежей сборкой Camoufox. Скачайте её один раз (около 1.3 ГБ); профили, cookies и отпечатки не меняются, старая сборка остаётся для отката.';
+  }
   $('#engine').hidden = false;
 }
 
@@ -434,20 +473,19 @@ window.adm.onEngineProgress((ev) => {
 });
 
 // ---------- settings ----------
-let appUpdateUrl = null, dataDir = null, cacheDir = null;
+let appUpdateUrl = null, dataDir = null, cacheDir = null, appInfo = null;
 async function openSettings() {
   $('#settings').hidden = false;
-  $('#stAppResult').textContent = ''; $('#stEngineResult').textContent = '';
-  $('#stAppOpen').hidden = true; $('#stEngineFetch').hidden = true;
   try {
-    const info = await window.adm.appInfo();
-    $('#stAppVersion').textContent = info.version + (info.packaged ? '' : ' (dev)');
+    appInfo = appInfo || await window.adm.appInfo();
+    $('#stAppVersion').textContent = appInfo.version + (appInfo.packaged ? '' : ' (dev)');
     const st = await window.adm.engineStatus();
     $('#stPkg').textContent = st.package;
     $('#stBrowser').textContent = st.browser || 'не установлен';
     $('#stData').textContent = st.data_dir; dataDir = st.data_dir; cacheDir = st.cache_dir;
     $('#stChannel').value = (await window.adm.settingsGet()).engineChannel === 'beta' ? 'beta' : 'stable';
   } catch (e) { status(errText(e), true); }
+  checkUpdates();
 }
 $('#settingsBtn').onclick = openSettings;
 $('#settingsClose').onclick = () => { $('#settings').hidden = true; };
@@ -460,31 +498,57 @@ $('#showLog').onclick = async () => {
 };
 $('#stCache').onclick = () => cacheDir && window.adm.openPath(cacheDir);
 $('#stAppOpen').onclick = () => appUpdateUrl && window.adm.openExternal(appUpdateUrl);
-$('#stAppCheck').onclick = async () => {
-  const out = $('#stAppResult'); out.textContent = 'Проверяю GitHub…'; $('#stAppOpen').hidden = true;
-  try {
-    const r = await window.adm.appCheckUpdate();
-    if (!r.latest) { out.textContent = 'Релизов на GitHub пока нет'; return; }
-    if (r.newer) { out.textContent = `Доступна версия ${r.latest}. Скачайте dmg, перетащите в «Программы» поверх старой, профили сохранятся.`; appUpdateUrl = r.url; $('#stAppOpen').hidden = false; }
-    else out.textContent = `Установлена последняя версия (${r.latest} на GitHub)`;
-  } catch (e) { out.textContent = 'Не удалось проверить: ' + errText(e); }
+
+function markUpdate(latest) {
+  const b = $('#settingsBtn');
+  b.classList.toggle('has-update', !!latest);
+  b.textContent = latest ? `Настройки · есть ${latest}` : 'Настройки';
+  b.title = latest ? `Доступна версия ${latest}` : 'Настройки';
+}
+
+const INSTALL_HINT = {
+  darwin: 'Как поставить: откройте скачанный dmg и перетащите приложение в «Программы» с заменой (профили и движок сохранятся). Если macOS пишет «повреждено», выполните в Терминале:\nxattr -dr com.apple.quarantine "/Applications/Antidetect Manager.app"',
+  win32: 'Как поставить: запустите скачанный Setup.exe, он обновит приложение поверх (профили и движок сохранятся).',
 };
-$('#stChannel').onchange = async () => { await window.adm.settingsSet({ engineChannel: $('#stChannel').value }); $('#stEngineResult').textContent = ''; };
-$('#stEngineCheck').onclick = async () => {
-  const out = $('#stEngineResult'); out.textContent = 'Проверяю PyPI и установленную сборку…'; $('#stEngineFetch').hidden = true;
-  try {
-    const r = await window.adm.engineCheck();
-    const parts = [];
-    const ch = r.channel === 'beta' ? 'бета' : 'стабильные';
-    if (r.package_outdated) parts.push(`На PyPI camoufox ${r.pypi_latest} (канал: ${ch}), в приложении ${r.package}: новый движок придёт с обновлением приложения.`);
-    else if (r.pypi_latest) parts.push(`Пакет camoufox актуален (${r.package}, канал: ${ch}).`);
-    else parts.push(r.error || 'PyPI недоступен.');
-    if (!r.browser) { parts.push('Браузер не установлен.'); $('#stEngineFetch').hidden = false; }
-    else if (!r.browser_paired) { parts.push(`Установлен браузер ${r.browser}, а этой версии нужен ${r.pin}.`); $('#stEngineFetch').hidden = false; }
-    else parts.push(`Браузер ${r.browser} — парная сборка для этого пакета.`);
-    out.textContent = parts.join(' ');
-  } catch (e) { out.textContent = 'Не удалось проверить: ' + errText(e); }
-};
+
+// App (GitHub) + engine (PyPI and the paired browser build) in one check.
+async function checkUpdates() {
+  const out = $('#stUpdResult'), btn = $('#stCheck');
+  $('#stAppOpen').hidden = true; $('#stEngineFetch').hidden = true;
+  btn.disabled = true;
+  out.textContent = 'Проверяю GitHub и PyPI…';
+  appInfo = appInfo || await window.adm.appInfo().catch(() => null);
+  const [app, eng] = await Promise.allSettled([window.adm.appCheckUpdate(), window.adm.engineCheck()]);
+  const lines = [];
+  let appNewer = false;
+  if (app.status === 'fulfilled') {
+    const a = app.value;
+    if (a.newer) {
+      appNewer = true; appUpdateUrl = a.url;
+      lines.push(`<span class="ok">Доступна версия ${esc(a.latest)}</span> (у вас ${esc(appInfo?.version || '?')}). Нажмите «Скачать ${esc(a.latest)}».`);
+      lines.push(esc(INSTALL_HINT[appInfo?.platform] || INSTALL_HINT.darwin));
+      $('#stAppOpen').textContent = `Скачать ${a.latest}`; $('#stAppOpen').hidden = false;
+      markUpdate(a.latest);
+    } else {
+      lines.push(a.latest ? `Приложение актуально (${esc(appInfo?.version || a.latest)}).` : 'Релизов на GitHub пока нет.');
+      markUpdate(null);
+    }
+  } else lines.push(`<span class="bad">GitHub недоступен: ${esc(errText(app.reason))}</span>`);
+  if (eng.status === 'fulfilled') {
+    const r = eng.value;
+    const ch = r.channel === 'beta' ? 'бета' : 'стабильный';
+    if (!r.browser) { lines.push('<span class="warn">Браузер не установлен</span> — нажмите «Скачать парную сборку браузера».'); $('#stEngineFetch').hidden = false; }
+    else if (!r.browser_paired) { lines.push(`<span class="warn">Нужна парная сборка браузера ${esc(r.pin)}</span> (стоит ${esc(r.browser)}) — нажмите «Скачать парную сборку браузера».`); $('#stEngineFetch').hidden = false; }
+    if (r.package_outdated && !appNewer) lines.push(`Движок: на PyPI вышел camoufox ${esc(r.pypi_latest)} (канал ${ch}), у вас ${esc(r.package)}. Ставить вручную не нужно: он придёт со следующей версией приложения.`);
+    else if (r.package_outdated) lines.push(`Движок: сейчас camoufox ${esc(r.package)}; новая версия приложения может принести более свежий.`);
+    else if (r.pypi_latest && r.browser_paired) lines.push(`Движок актуален: camoufox ${esc(r.package)} (канал ${ch}), браузер ${esc(r.browser)}.`);
+    else if (!r.pypi_latest) lines.push(`<span class="warn">${esc(r.error || 'PyPI недоступен')}</span>`);
+  } else lines.push(`<span class="bad">Не удалось проверить движок: ${esc(errText(eng.reason))}</span>`);
+  out.innerHTML = lines.join('\n');
+  btn.disabled = false;
+}
+$('#stCheck').onclick = checkUpdates;
+$('#stChannel').onchange = async () => { await window.adm.settingsSet({ engineChannel: $('#stChannel').value }); checkUpdates(); };
 $('#stEngineFetch').onclick = () => { $('#settings').hidden = true; $('#engine').hidden = false; $('#engineFetch').click(); };
 
 (async () => {
@@ -492,7 +556,8 @@ $('#stEngineFetch').onclick = () => { $('#settings').hidden = true; $('#engine')
   proxyStates = await window.adm.proxyStates();
   await busy('Загрузка…', refresh).catch(() => {});
   await engineGate();
-  if (location.hash === '#settings') { await openSettings(); $('#stAppCheck').click(); $('#stEngineCheck').click(); }
+  if (location.hash === '#settings') await openSettings();
+  else window.adm.appCheckUpdate().then((a) => { if (a.newer) { markUpdate(a.latest); status(`Доступна версия ${a.latest} — откройте «Настройки»`); } }).catch(() => {});
   if (location.hash.startsWith('#edit=')) { openEdit(location.hash.slice(6)); setTimeout(() => { $('#drawer').scrollTop = 1e6; }, 500); } // dev aid
   if (location.hash.startsWith('#launch=')) window.adm.launch(location.hash.slice(8)).catch((e) => status(errText(e), true)); // dev aid
 })();

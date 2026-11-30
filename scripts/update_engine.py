@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = ROOT / ".venv/bin/python"
+sys.path.insert(0, str(ROOT))  # for `adm.engine` (--beta) when run as scripts/update_engine.py
 
 
 def pkg_version() -> str:
